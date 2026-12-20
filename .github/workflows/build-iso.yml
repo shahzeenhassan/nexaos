@@ -26,6 +26,7 @@ jobs:
         run: |
           sudo mkdir -p /mnt/work
           sudo WORK=/mnt/work MIRROR=http://azure.archive.ubuntu.com/ubuntu ./build.sh
+          sudo chown -R "$(id -u):$(id -g)" out   # build.sh runs as root; let later steps write here
 
       - name: Split ISO into parts under GitHub's 2 GB limit
         run: |
