@@ -87,6 +87,7 @@ echo "Welcome to NexaOS — double-click any .exe, .apk or .dmg to run it." > /e
 
 # ---------- File associations ----------
 chmod 0755 /usr/local/bin/nexa-*
+chmod 0600 /etc/netplan/01-network-manager-all.yaml   # netplan refuses world-readable configs
 update-desktop-database /usr/share/applications || true
 mkdir -p /etc/xdg
 # Make the browser the default everywhere (Xfce menu "Web Browser", links, downloads of web pages).
