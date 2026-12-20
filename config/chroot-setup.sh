@@ -25,7 +25,7 @@ apt-get install -y ubiquity ubiquity-frontend-gtk ubiquity-casper ubiquity-slide
 # Desktop: Xfce (light, fast) on Xorg, with LightDM.
 # Waydroid needs Wayland, so we also ship Weston and run Waydroid inside it when you open an APK.
 apt-get install -y \
-  xubuntu-desktop-minimal lightdm lightdm-gtk-greeter epiphany-browser \
+  xubuntu-desktop-minimal lightdm lightdm-gtk-greeter \
   thunar file-roller xfce4-terminal weston
 
 # ---------- .exe / .msi: Wine ----------
@@ -45,6 +45,30 @@ else
 fi
 apt-get install -y aapt || true
 apt-get purge -y firefox snapd 2>/dev/null || true
+
+# ---------- Web browser: Firefox from Mozilla's official APT repo (a real .deb, not a snap) ----------
+install -d -m 0755 /etc/apt/keyrings
+if curl -fsSL --max-time 30 https://packages.mozilla.org/apt/repo-signing-key.gpg \
+     -o /etc/apt/keyrings/packages.mozilla.org.asc; then
+  echo "deb [signed-by=/etc/apt/keyrings/packages.mozilla.org.asc] https://packages.mozilla.org/apt mozilla main" \
+    > /etc/apt/sources.list.d/mozilla.list
+  # Prefer Mozilla's firefox over Ubuntu's snap-installer stub.
+  cat > /etc/apt/preferences.d/mozilla <<'EOF'
+Package: *
+Pin: origin packages.mozilla.org
+Pin-Priority: 1000
+EOF
+  apt-get update
+fi
+if apt-get install -y firefox && [ -x /usr/lib/firefox/firefox ]; then
+  BROWSER=firefox
+else
+  echo "WARN: Firefox unavailable; installing GNOME Web instead"
+  rm -f /etc/apt/sources.list.d/mozilla.list /etc/apt/preferences.d/mozilla
+  apt-get update; apt-get purge -y firefox || true
+  apt-get install -y epiphany-browser
+  BROWSER=epiphany
+fi
 apt-get install -y waydroid || echo "WARN: waydroid package unavailable for $SUITE"
 # The Android image (~1 GB) is downloaded on first use via `nexa-android-setup`,
 # which keeps the ISO small.
@@ -65,8 +89,36 @@ echo "Welcome to NexaOS — double-click any .exe, .apk or .dmg to run it." > /e
 chmod 0755 /usr/local/bin/nexa-*
 update-desktop-database /usr/share/applications || true
 mkdir -p /etc/xdg
-cat > /etc/xdg/mimeapps.list <<'EOF'
+# Make the browser the default everywhere (Xfce menu "Web Browser", links, downloads of web pages).
+for f in /etc/xdg/xfce4/helpers.rc /etc/xdg/xdg-xubuntu/xfce4/helpers.rc; do
+  [ -f "$f" ] && sed -i "s/^WebBrowser=.*/WebBrowser=$BROWSER/" "$f"
+done
+if [ "$BROWSER" = firefox ]; then BDESK=firefox.desktop; else BDESK=org.gnome.Epiphany.desktop; fi
+update-alternatives --set x-www-browser "$(command -v $BROWSER)" 2>/dev/null || true
+
+# Browser button on the panel, right after the menu button.
+PANEL=/etc/xdg/xdg-xubuntu/xfce4/panel/default.xml
+if [ -f "$PANEL" ] && ! grep -q 'plugin-20' "$PANEL"; then
+  sed -i '/name="plugin-ids"/,/<\/property>/ s|^\(\s*\)<value type="int" value="1"/>|&\n\1<value type="int" value="20"/>|' "$PANEL"
+  sed -i 's|^\(\s*\)<property name="plugin-1" type="string" value="whiskermenu"/>|&\n\1<property name="plugin-20" type="string" value="launcher"><property name="items" type="array"><value type="string" value="browser.desktop"/></property></property>|' "$PANEL"
+  mkdir -p /etc/skel/.config/xfce4/panel/launcher-20
+  cat > /etc/skel/.config/xfce4/panel/launcher-20/browser.desktop <<EOF
+[Desktop Entry]
+Type=Application
+Name=Web Browser
+Comment=Browse the web and download files
+Exec=exo-open --launch WebBrowser %u
+Icon=$BROWSER
+Terminal=false
+EOF
+fi
+
+cat > /etc/xdg/mimeapps.list <<EOF
 [Default Applications]
+x-scheme-handler/http=$BDESK
+x-scheme-handler/https=$BDESK
+text/html=$BDESK
+application/xhtml+xml=$BDESK
 application/x-ms-dos-executable=nexa-open.desktop
 application/x-msdownload=nexa-open.desktop
 application/x-msi=nexa-open.desktop
