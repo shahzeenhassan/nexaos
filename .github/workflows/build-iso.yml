@@ -1,0 +1,59 @@
+name: Build and release NexaOS ISO
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to create (e.g. v1.0)"
+        required: true
+        default: "v1.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space on the runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache \
+                      /usr/local/share/boost /usr/share/swift /usr/local/.ghcup
+          sudo docker image prune --all --force || true
+          df -h /
+
+      - name: Build ISO
+        run: sudo ./build.sh
+
+      - name: Split ISO into parts under GitHub's 2 GB limit
+        run: |
+          cd out
+          ISO=$(ls nexaos-*-amd64.iso)
+          split -b 1900M -a 2 "$ISO" "$ISO.part-"
+          sha256sum "$ISO" "$ISO".part-* > SHA256SUMS
+          rm "$ISO"
+          ls -lh
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          gh release create "$TAG" out/*.part-* out/SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "NexaOS ${TAG#v}" \
+            --notes "Bootable NexaOS live/install ISO (amd64, BIOS + UEFI).
+
+          **Download both .part files and SHA256SUMS**, then join them:
+
+          Linux/macOS: \`cat nexaos-*-amd64.iso.part-* > nexaos-amd64.iso\`
+          Windows (cmd): \`copy /b nexaos-*.part-aa + nexaos-*.part-ab nexaos-amd64.iso\`
+
+          Then write nexaos-amd64.iso to a USB stick with balenaEtcher or Ventoy.
+
+          Includes Wine 9 (.exe/.msi), Waydroid (.apk; Android downloads on first use) and DMG extraction tools."

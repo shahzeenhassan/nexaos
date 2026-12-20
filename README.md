@@ -14,7 +14,7 @@ A custom Linux distribution (based on Ubuntu 24.04, Xfce desktop) where you can 
 ## Download
 
 Get the ISO from the [Releases page](https://github.com/shahzeenhassan/nexaos/releases).
-GitHub limits release files to 2 GB, so the ISO comes in two parts. Join them after downloading:
+GitHub limits release files to 2 GB, so the ISO comes in two parts. A GitHub Actions workflow builds it and publishes each release (push a `v*` tag, or run it from the Actions tab). Join the parts after downloading:
 
 ```bash
 cat nexaos-*-amd64.iso.part-* > nexaos-amd64.iso
@@ -24,7 +24,7 @@ sha256sum nexaos-amd64.iso   # compare with SHA256SUMS on the release
 On Windows (Command Prompt):
 
 ```
-copy /b nexaos-20261220-amd64.iso.part-aa + nexaos-20261220-amd64.iso.part-ab nexaos-amd64.iso
+copy /b nexaos-*.part-aa + nexaos-*.part-ab nexaos-amd64.iso
 ```
 
 ## Build the ISO yourself
