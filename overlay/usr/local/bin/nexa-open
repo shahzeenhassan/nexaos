@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# nexa-open — the NexaOS universal launcher.
+# Usage: nexa-open <file.exe|file.msi|file.apk|file.dmg>
+set -uo pipefail
+
+notify() {
+  echo "nexa-open: $*" >&2
+  command -v notify-send >/dev/null && notify-send "NexaOS" "$*" || true
+}
+die() { notify "$*"; exit 1; }
+
+[[ $# -ge 1 ]] || die "Usage: nexa-open <file.exe|.msi|.apk|.dmg>"
+FILE="$(realpath -- "$1")" || die "File not found: $1"
+[[ -f "$FILE" ]] || die "File not found: $1"
+shift
+
+# Decide by extension first, then fall back to magic bytes.
+ext="${FILE##*.}"; ext="${ext,,}"
+kind=""
+case "$ext" in
+  exe|com|bat|scr) kind=windows ;;
+  msi)             kind=msi ;;
+  apk|xapk)        kind=android ;;
+  dmg)             kind=mac ;;
+esac
+if [[ -z "$kind" ]]; then
+  magic="$(head -c 4 -- "$FILE" | od -An -tx1 | tr -d ' \n')"
+  case "$magic" in
+    4d5a*)    kind=windows ;;                       # "MZ"
+    504b0304) unzip -l "$FILE" 2>/dev/null | grep -q AndroidManifest.xml && kind=android ;;
+  esac
+  [[ -z "$kind" ]] && tail -c 512 -- "$FILE" | head -c 4 | grep -q koly && kind=mac  # UDIF trailer
+fi
+[[ -n "$kind" ]] || die "Don't know how to open: $(basename "$FILE")"
+
+case "$kind" in
+  windows)
+    command -v wine >/dev/null || die "Wine is not installed."
+    export WINEPREFIX="${WINEPREFIX:-$HOME/.wine}"
+    notify "Starting Windows program: $(basename "$FILE")"
+    cd "$(dirname "$FILE")" && exec wine "$FILE" "$@"
+    ;;
+  msi)
+    command -v wine >/dev/null || die "Wine is not installed."
+    notify "Installing Windows package: $(basename "$FILE")"
+    exec wine msiexec /i "$FILE" "$@"
+    ;;
+  android)
+    exec /usr/local/bin/nexa-apk "$FILE"
+    ;;
+  mac)
+    exec /usr/local/bin/nexa-dmg "$FILE"
+    ;;
+esac

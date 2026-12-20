@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# nexa-dmg — open a macOS .dmg on Linux.
+#
+# What's possible: macOS apps are compiled for macOS's Mach-O format and Cocoa
+# frameworks, and no Linux layer runs them reliably. This tool:
+#   1. extracts the DMG (7z, or dmg2img + an HFS+ mount as a fallback),
+#   2. unpacks any .pkg installers inside it,
+#   3. runs the .app with Darling (an experimental macOS layer) if it's installed,
+#   4. otherwise opens the extracted files and tells you what it found,
+#      e.g. whether the DMG ships a Windows .exe, which Wine can run.
+set -uo pipefail
+DMG="$(realpath -- "$1")"
+NAME="$(basename "$DMG" .dmg)"
+DEST="${NEXA_DMG_DIR:-$HOME/MacApps}/$NAME"
+notify() { echo "nexa-dmg: $*" >&2; command -v notify-send >/dev/null && notify-send "NexaOS Mac" "$*" || true; }
+
+mkdir -p "$DEST"
+notify "Extracting $(basename "$DMG")…"
+
+extracted=0
+if command -v 7z >/dev/null && 7z x -y -o"$DEST" "$DMG" >/dev/null 2>&1; then
+  extracted=1
+fi
+if [[ $extracted == 0 ]] && command -v dmg2img >/dev/null; then
+  IMG="$(mktemp --suffix=.img)"
+  if dmg2img -s "$DMG" "$IMG" >/dev/null 2>&1; then
+    MNT="$(mktemp -d)"
+    if command -v udisksctl >/dev/null; then
+      LOOP="$(udisksctl loop-setup -r -f "$IMG" 2>/dev/null | grep -o '/dev/loop[0-9]*')"
+      sleep 1
+      MP="$(udisksctl mount -b "${LOOP}" 2>/dev/null | sed -n 's/.* at \(.*\)\.\?$/\1/p')"
+      [[ -n "$MP" ]] && cp -a "$MP/." "$DEST/" && extracted=1
+      udisksctl unmount -b "$LOOP" >/dev/null 2>&1; udisksctl loop-delete -b "$LOOP" >/dev/null 2>&1
+    elif [[ $EUID -eq 0 ]] && mount -o loop,ro -t hfsplus "$IMG" "$MNT" 2>/dev/null; then
+      cp -a "$MNT/." "$DEST/" && extracted=1; umount "$MNT"
+    fi
+    rmdir "$MNT" 2>/dev/null
+  fi
+  rm -f "$IMG"
+fi
+[[ $extracted == 1 ]] || { notify "Couldn't extract this DMG (it may be encrypted or APFS)."; exit 1; }
+
+# 7z sometimes produces a nested HFS image; extract that too.
+for inner in "$DEST"/*.hfs "$DEST"/*.hfsx; do
+  [[ -f "$inner" ]] && 7z x -y -o"$DEST" "$inner" >/dev/null 2>&1 && rm -f "$inner"
+done
+
+# Unpack .pkg installers (xar archives that hold a gzip+cpio Payload).
+while IFS= read -r -d '' pkg; do
+  out="$pkg.extracted"; mkdir -p "$out"
+  (cd "$out" && 7z x -y "$pkg" >/dev/null 2>&1 || bsdtar -xf "$pkg" 2>/dev/null)
+  while IFS= read -r -d '' payload; do
+    d="$(dirname "$payload")/Payload.files"; mkdir -p "$d"
+    (cd "$d" && { gzip -dc "$payload" 2>/dev/null || cat "$payload"; } | cpio -idm --quiet 2>/dev/null)
+  done < <(find "$out" -name Payload -type f -print0)
+done < <(find "$DEST" -name '*.pkg' -type f -print0)
+
+APP="$(find "$DEST" -maxdepth 6 -type d -name '*.app' -print -quit)"
+WINEXE="$(find "$DEST" -type f \( -iname '*.exe' -o -iname '*.msi' \) -print -quit)"
+LINUX_BIN="$(find "$DEST" -type f \( -iname '*.AppImage' -o -iname '*.deb' \) -print -quit)"
+
+if [[ -n "$LINUX_BIN" ]]; then
+  notify "This DMG includes a Linux build: $(basename "$LINUX_BIN")"
+elif [[ -n "$WINEXE" ]]; then
+  notify "This DMG includes a Windows build. Starting it with Wine…"
+  exec /usr/local/bin/nexa-open "$WINEXE"
+elif [[ -n "$APP" ]] && command -v darling >/dev/null; then
+  BIN="$APP/Contents/MacOS/$(basename "$APP" .app)"
+  [[ -f "$BIN" ]] || BIN="$(find "$APP/Contents/MacOS" -maxdepth 1 -type f -print -quit)"
+  notify "Trying $(basename "$APP") with Darling (experimental)…"
+  exec darling shell "$BIN"
+elif [[ -n "$APP" ]]; then
+  notify "Extracted $(basename "$APP"). Linux can't run macOS apps natively. Search Flathub for a Linux version, or install Darling to try it."
+fi
+
+xdg-open "$DEST" >/dev/null 2>&1 &
+echo "Extracted to: $DEST"

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=NexaOS App Runner
+Comment=Run Windows (.exe/.msi), Android (.apk) and macOS (.dmg) files
+Exec=/usr/local/bin/nexa-open %f
+Icon=system-run
+Terminal=false
+NoDisplay=true
+MimeType=application/x-ms-dos-executable;application/x-msdownload;application/x-msi;application/x-ms-installer;application/vnd.microsoft.portable-executable;application/vnd.android.package-archive;application/x-apple-diskimage;
+Categories=System;

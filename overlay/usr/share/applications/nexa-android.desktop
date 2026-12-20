@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Android (NexaOS)
+Comment=Open the full Android system
+Exec=/usr/local/bin/nexa-apk --ui
+Icon=waydroid
+Terminal=false
+Categories=System;Emulator;

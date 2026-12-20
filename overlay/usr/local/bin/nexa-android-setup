@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# One-time Android (Waydroid) setup. Run as root (nexa-apk calls it via pkexec).
+# Set GAPPS=1 to get the Google Play Store image.
+set -euo pipefail
+if [[ "${GAPPS:-0}" == 1 ]]; then
+  waydroid init -s GAPPS -f
+else
+  waydroid init -f
+fi
+systemctl enable --now waydroid-container
+echo "Android is ready."

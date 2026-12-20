@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# nexa-apk — install an APK into Waydroid and launch it.
+set -uo pipefail
+UI_ONLY=0
+if [[ "${1:-}" == "--ui" ]]; then UI_ONLY=1; else APK="$(realpath -- "$1")"; fi
+notify() { echo "nexa-apk: $*" >&2; command -v notify-send >/dev/null && notify-send "NexaOS Android" "$*" || true; }
+
+command -v waydroid >/dev/null || { notify "Waydroid is not installed."; exit 1; }
+
+# First run: download the Android image.
+if [[ ! -d /var/lib/waydroid/images ]] || ! ls /var/lib/waydroid/images/*.img >/dev/null 2>&1; then
+  notify "First Android launch: downloading the Android system (~1 GB)…"
+  pkexec /usr/local/bin/nexa-android-setup || { notify "Android setup failed."; exit 1; }
+fi
+
+# Waydroid needs Wayland. On an X11 session, start a nested Weston window for it.
+if [[ -z "${WAYLAND_DISPLAY:-}" ]]; then
+  export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+  export WAYLAND_DISPLAY=nexa-wayland
+  if [[ ! -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]]; then
+    weston --socket="$WAYLAND_DISPLAY" --width=1280 --height=800 >/dev/null 2>&1 &
+    for _ in $(seq 50); do [[ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]] && break; sleep 0.1; done
+  fi
+fi
+
+pkexec systemctl start waydroid-container >/dev/null 2>&1 || true
+if ! waydroid status 2>/dev/null | grep -q 'Session:.*RUNNING'; then
+  waydroid session start >/dev/null 2>&1 &
+  for _ in $(seq 120); do waydroid status 2>/dev/null | grep -q 'Session:.*RUNNING' && break; sleep 0.5; done
+fi
+
+if [[ $UI_ONLY == 1 ]]; then exec waydroid show-full-ui; fi
+
+# Get the package name so the app can be opened right after install.
+PKG=""
+if command -v aapt >/dev/null; then
+  PKG="$(aapt dump badging "$APK" 2>/dev/null | sed -n "s/^package: name='\([^']*\)'.*/\1/p")"
+fi
+before="$(waydroid app list 2>/dev/null | sed -n 's/^packageName: //p' | sort)"
+
+notify "Installing $(basename "$APK")…"
+waydroid app install "$APK" || { notify "Install failed."; exit 1; }
+
+if [[ -z "$PKG" ]]; then
+  sleep 2
+  after="$(waydroid app list 2>/dev/null | sed -n 's/^packageName: //p' | sort)"
+  PKG="$(comm -13 <(echo "$before") <(echo "$after") | head -1)"
+fi
+
+if [[ -n "$PKG" ]]; then
+  notify "Launching $PKG"
+  exec waydroid app launch "$PKG"
+else
+  notify "Installed. Opening Android, where you'll find the app."
+  exec waydroid show-full-ui
+fi
