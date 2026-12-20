@@ -80,6 +80,13 @@ locale-gen en_US.UTF-8
 update-locale LANG=en_US.UTF-8
 
 # Live user is created automatically by casper; give it the nexa tools in its menu.
+# Point the finished system at the public Ubuntu mirror, whatever mirror the build used.
+cat > /etc/apt/sources.list <<EOF
+deb http://archive.ubuntu.com/ubuntu $SUITE main restricted universe multiverse
+deb http://archive.ubuntu.com/ubuntu $SUITE-updates main restricted universe multiverse
+deb http://security.ubuntu.com/ubuntu $SUITE-security main restricted universe multiverse
+EOF
+
 apt-get autoremove -y
 apt-get clean
 rm -rf /var/lib/apt/lists/* /tmp/* /etc/resolv.conf
