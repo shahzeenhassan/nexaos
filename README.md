@@ -46,6 +46,19 @@ qemu-system-x86_64 -enable-kvm -m 4096 -smp 4 -cdrom out/nexaos-*-amd64.iso
 Or write it to a USB stick with balenaEtcher or Ventoy, then boot from it. Pick **Try or Install NexaOS**.
 The desktop has an installer that puts NexaOS on your disk.
 
+## Run on iPhone or iPad (UTM)
+
+`utm/NexaOS.utm.zip` is a ready-made UTM virtual machine: x86_64 (Q35), 2 CPU cores, 2 GB RAM,
+a 25 GB disk, VirtIO graphics, e1000 network and BIOS boot.
+
+1. Install **UTM SE** from the App Store, or the full UTM from getutm.app (much faster with JIT).
+2. Download `NexaOS.utm.zip` and tap it in the Files app to unzip it into `NexaOS.utm`.
+3. In UTM tap **+** › **Open…** and pick `NexaOS.utm`.
+4. Tap the VM, tap the CD/DVD drive › **Browse…** and pick `nexaos-amd64.iso`, then press play.
+
+Expect it to be slow: iOS doesn't let UTM use hardware virtualization, so it emulates a whole PC.
+To rebuild the bundle with other settings, edit and run `python3 utm/make-utm.py utm` (needs `qemu-img`).
+
 ## Layout
 
 ```
